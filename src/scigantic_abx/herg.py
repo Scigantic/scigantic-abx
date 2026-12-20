@@ -100,6 +100,28 @@ def to_tiers(inhibition, *, cuts=(30.0, 70.0), positive: bool = True):
     """
     import numpy as np
 
+    # Accept a DataFrame from load() as well as a bare series. to_tiers(df) is the obvious
+    # call and used to fail deep inside numpy with "could not convert string to float:
+    # 'Cc1occc1...'", because it reached the SMILES column. Resolve it here instead.
+    cols = getattr(inhibition, "columns", None)
+    if cols is not None:
+        # 'herg_at_10um' is what load() emits (already flipped to positive);
+        # 'hERG_at_10uM' is the raw file's own column, still on the native negative scale.
+        for name in ("herg_at_10um", "hERG_at_10uM"):
+            if name in cols:
+                conv = getattr(inhibition, "attrs", {}).get("convention", "")
+                if name == "hERG_at_10uM" and not conv.startswith("positive"):
+                    positive = False
+                inhibition = inhibition[name]
+                break
+        else:
+            raise ValueError(
+                "to_tiers() got a DataFrame with no inhibition column; expected "
+                f"'herg_at_10um' (from herg.load) or 'hERG_at_10uM' (raw file), found "
+                f"{list(cols)[:8]}. Pass the percent-inhibition column itself, or a frame "
+                "from herg.load()."
+            )
+
     v = np.asarray(inhibition, dtype=float)
     if not positive:
         v = -v

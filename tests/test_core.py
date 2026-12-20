@@ -156,3 +156,27 @@ def test_load_sniffs_comma_separated_original(tmp_path):
     a, b = herg.load(tsv), herg.load(csv)
     assert a.attrs["delimiter"] == "\t" and b.attrs["delimiter"] == ","
     pd.testing.assert_frame_equal(a.reset_index(drop=True), b.reset_index(drop=True))
+
+
+def test_to_tiers_accepts_a_frame_from_load(tmp_path):
+    """to_tiers(df) is the obvious call. It used to fail inside numpy trying to parse a SMILES
+    string as a float, because it reached the structure column."""
+    f = tmp_path / "h.tab"
+    f.write_text(
+        "ID\tX\thERG_at_1uM\thERG_at_10uM\thERG_inhib\n"
+        "1\tCCO\t5.0\t2.45\t0\n"          # reads as -2.45% inhibition -> tier 0
+        "2\tCCN\t-20.0\t-85.0\t1\n"       # 85% inhibition, over the 70 cut -> tier 2
+        "3\tCCC\t-10.0\t-45.0\t0\n"       # 45%, between the cuts -> tier 1
+        "4\tCCCC\t-15.0\t-64.74\t1\n"     # 64.74% is BELOW the 70 cut -> tier 1, not 2,
+    )                                          # even though the file flags it a blocker (<-50)
+    df = herg.load(f)
+    tiers = herg.to_tiers(df)
+    assert list(tiers) == [0, 2, 1, 1]
+    # identical to passing the column explicitly
+    assert list(tiers) == list(herg.to_tiers(df["herg_at_10um"]))
+
+
+def test_to_tiers_rejects_a_frame_with_no_inhibition_column():
+    bad = pd.DataFrame({"X": ["CCO"], "something_else": [1.0]})
+    with pytest.raises(ValueError, match="no inhibition column"):
+        herg.to_tiers(bad)
