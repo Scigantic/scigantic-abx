@@ -136,3 +136,23 @@ def test_grouped_folds_never_split_a_cluster():
         for c in np.unique(groups[m]):
             # Every member of a cluster lands in the same fold.
             assert m[groups == c].all()
+
+
+def test_load_sniffs_comma_separated_original(tmp_path):
+    """The publisher's original upload is CSV with unquoted SMILES; the ingested copy is TSV
+    with quoted SMILES. Both are in circulation and must load identically."""
+    tsv = tmp_path / "ingested.tab"
+    tsv.write_text(
+        "ID\tX\thERG_at_1uM\thERG_at_10uM\thERG_inhib\n"
+        "1\t\"CCO\"\t5.0\t2.45\t0\n"
+        "2\t\"CCN\"\t-20.0\t-64.74\t1\n"
+    )
+    csv = tmp_path / "original.csv"
+    csv.write_text(
+        "ID,X,hERG_at_1uM,hERG_at_10uM,hERG_inhib\n"
+        "1,CCO,5.0,2.45,0\n"
+        "2,CCN,-20.0,-64.74,1\n"
+    )
+    a, b = herg.load(tsv), herg.load(csv)
+    assert a.attrs["delimiter"] == "\t" and b.attrs["delimiter"] == ","
+    pd.testing.assert_frame_equal(a.reset_index(drop=True), b.reset_index(drop=True))

@@ -5,9 +5,17 @@ Du, Yu, Zou et al., Assay Drug Dev. Technol. 2011, 9(6), 580; IonWorks Quattro p
 patch clamp. Distributed through Therapeutics Data Commons from Harvard Dataverse,
 doi:10.7910/DVN/7BVDG8.
 
-LICENCE IS AMBIGUOUS. The Dataverse record states CC0 1.0; TDC states CC BY 4.0 beneath a
-header reading "Not Specified". Both are permissive, so use is safe either way, but cite
-Du et al. (2011) and TDC to satisfy the stricter reading.
+LICENCE IS CC0 1.0. The Dataverse record declares it outright (rightsIdentifier CC0-1.0);
+TDC labels the same data CC BY 4.0 beneath a header reading "Not Specified". The publisher's
+own record governs. Cite Du et al. (2011) regardless.
+
+TWO ARTIFACTS, TWO CHECKSUMS. The DOI advertises the md5 of the publisher's ORIGINAL upload
+(a CSV, 23,028,836 bytes, c75a5151ba97046b5d7f0ac168338d68) while Dataverse's default download
+URL serves a copy it generated on ingest (a TSV, 23,642,622 bytes,
+e3bc4610b80a08e1fcb7f0c5471047a6). Verifying the default download against the published
+checksum fails and looks exactly like a corrupt transfer. Both carry the same 306,893
+compounds and differ only in delimiter and quoting, so `load` sniffs the delimiter rather than
+assuming one. Both are mirrored at s3://scigantic-dataverse-7bvdg8.
 
 THE SIGN CONVENTION IS THE TRAP, and it is silent. In the distributed file, inhibition is
 encoded NEGATIVE: a compound at -64.7 is a strong blocker, and the dataset's own
@@ -38,7 +46,12 @@ def load(path: str | Path, *, raw: bool = False, dropna: bool = True):
     """
     import pandas as pd
 
-    df = pd.read_csv(path, sep="\t")
+    # Sniff the delimiter: the ingested copy is tab-separated with quoted SMILES, the
+    # publisher's original is comma-separated and unquoted. Both are in circulation.
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        header = fh.readline()
+    sep = "\t" if header.count("\t") >= header.count(",") else ","
+    df = pd.read_csv(path, sep=sep)
     missing = {"X", "hERG_at_1uM", "hERG_at_10uM"} - set(df.columns)
     if missing:
         raise ValueError(f"not a hERGCentral export; missing columns {sorted(missing)}")
@@ -67,6 +80,7 @@ def load(path: str | Path, *, raw: bool = False, dropna: bool = True):
     if dropna:
         out = out.dropna(subset=["herg_at_10um"])
     out.attrs["convention"] = "native (negative = block)" if raw else "positive = block"
+    out.attrs["delimiter"] = sep
     out.attrs["citation"] = (
         "Du F, Yu H, Zou B, et al. hERGCentral. Assay Drug Dev Technol. 2011;9(6):580-588. "
         "Distributed via Therapeutics Data Commons, Harvard Dataverse doi:10.7910/DVN/7BVDG8."
